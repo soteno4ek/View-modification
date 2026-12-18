@@ -4,38 +4,83 @@ DROP TABLE IF EXISTS Teachers CASCADE;
 DROP TABLE IF EXISTS Subjects CASCADE;
 
 CREATE TABLE Subjects (
-    subject_id integer PRIMARY KEY,
-    name varchar(100) NOT NULL
+    subject_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name varchar(100) NOT NULL UNIQUE
 );
 
 CREATE TABLE Teachers (
-    teacher_id integer PRIMARY KEY,
-    name varchar(100) NOT NULL,
+    teacher_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name varchar(100) NOT NULL UNIQUE,
     phone varchar(20),
     email varchar(100),
     address varchar(200)
-);	
+);
 
 CREATE TABLE TeacherSubjects (
     teacher_id integer NOT NULL REFERENCES Teachers(teacher_id) ON DELETE CASCADE,
     subject_id integer NOT NULL REFERENCES Subjects(subject_id) ON DELETE CASCADE,
-    is_main boolean DEFAULT false,
+    is_main boolean NOT NULL DEFAULT false,
     PRIMARY KEY (teacher_id, subject_id)
 );
 
-INSERT INTO Subjects (subject_id, name) VALUES 
-    (1, 'Математика'), (2, 'Физика'), (3, 'Информатика');
+INSERT INTO Subjects (name) VALUES
+    ('Математика'),
+    ('Физика'),
+    ('Информатика'),
+    ('Химия'),
+    ('Биология'),
+    ('Литература'),
+    ('История'),
+    ('География'),
+    ('Английский язык'),
+    ('Обществознание');
 
-INSERT INTO Teachers (teacher_id, name, phone, email, address) VALUES 
-    (1, 'Александра', '+7 866 555-35-35', 'alex@gmail.com', 'ул. Ленина, 1'),
-    (2, 'Иван', '+7 999 111-22-33', 'ivan@gmail.com', 'ул. Мира, 10');
+INSERT INTO Teachers (name, phone, email, address) VALUES
+    ('Александра', '+7 866 555-35-35', 'alex@gmail.com',   'ул. Ленина, 1'),
+    ('Иван',       '+7 999 111-22-33', 'ivan@gmail.com',   'ул. Мира, 10'),
+    ('Мария',      '+7 999 222-33-44', 'maria@gmail.com',  'ул. Садовая, 3'),
+    ('Пётр',       '+7 999 333-44-55', 'petr@gmail.com',   'ул. Лесная, 5'),
+    ('Ольга',      '+7 999 444-55-66', 'olga@gmail.com',   'ул. Речная, 7'),
+    ('Сергей',     '+7 999 555-66-77', 'sergey@gmail.com', 'ул. Полевая, 9'),
+    ('Елена',      '+7 999 666-77-88', 'elena@gmail.com',  'ул. Горная, 11'),
+    ('Дмитрий',    '+7 999 777-88-99', 'dmitry@gmail.com', 'ул. Морская, 13'),
+    ('Анна',       '+7 999 888-99-00', 'anna@gmail.com',   'ул. Северная, 15'),
+    ('Николай',    '+7 999 999-00-11', 'nikolay@gmail.com', 'ул. Южная, 17');
 
-INSERT INTO TeacherSubjects (teacher_id, subject_id, is_main) VALUES
-    (1, 1, true), (1, 2, false), (2, 3, true);
+INSERT INTO TeacherSubjects (teacher_id, subject_id, is_main)
+SELECT t.teacher_id, s.subject_id, v.is_main
+FROM (VALUES
+    ('Александра', 'Математика',        true),
+    ('Александра', 'Физика',            false),
+    ('Александра', 'Информатика',       false),
+    ('Иван',       'Информатика',       true),
+    ('Иван',       'Математика',        false),
+    ('Иван',       'Физика',            false),
+    ('Мария',      'Химия',             true),
+    ('Мария',      'Биология',          false),
+    ('Пётр',       'Физика',            true),
+    ('Пётр',       'Математика',        false),
+    ('Ольга',      'Литература',        true),
+    ('Ольга',      'История',           false),
+    ('Ольга',      'Обществознание',    false),
+    ('Сергей',     'История',           true),
+    ('Сергей',     'География',         false),
+    ('Елена',      'Английский язык',   true),
+    ('Елена',      'Литература',        false),
+    ('Дмитрий',    'География',         true),
+    ('Дмитрий',    'Обществознание',    false),
+    ('Анна',       'Биология',          true),
+    ('Анна',       'Химия',             false),
+    ('Николай',    'Информатика',       true)
+) AS v(tname, sname, is_main)
+JOIN Teachers t ON t.name = v.tname
+JOIN Subjects s ON s.name = v.sname;
 
 CREATE OR REPLACE VIEW v_teacher_subjects AS
-SELECT 
-    t.name AS teacher_name, s.name AS subject_name, ts.is_main
+SELECT
+    t.name AS teacher_name,
+    s.name AS subject_name,
+    ts.is_main
 FROM TeacherSubjects ts
 JOIN Teachers t ON t.teacher_id = ts.teacher_id
 JOIN Subjects s ON s.subject_id = ts.subject_id;
@@ -46,17 +91,15 @@ DECLARE
     v_teacher_id integer;
     v_subject_id integer;
 BEGIN
-    SELECT teacher_id INTO v_teacher_id FROM Teachers WHERE name = NEW.teacher_name;
-    IF NOT FOUND THEN
-        SELECT COALESCE(MAX(teacher_id), 0) + 1 INTO v_teacher_id FROM Teachers;
-        INSERT INTO Teachers (teacher_id, name) VALUES (v_teacher_id, NEW.teacher_name);
-    END IF;
+    INSERT INTO Teachers (name)
+    VALUES (NEW.teacher_name)
+    ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+    RETURNING teacher_id INTO v_teacher_id;
 
-    SELECT subject_id INTO v_subject_id FROM Subjects WHERE name = NEW.subject_name;
-    IF NOT FOUND THEN
-        SELECT COALESCE(MAX(subject_id), 0) + 1 INTO v_subject_id FROM Subjects;
-        INSERT INTO Subjects (subject_id, name) VALUES (v_subject_id, NEW.subject_name);
-    END IF;
+    INSERT INTO Subjects (name)
+    VALUES (NEW.subject_name)
+    ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+    RETURNING subject_id INTO v_subject_id;
 
     INSERT INTO TeacherSubjects (teacher_id, subject_id, is_main)
     VALUES (v_teacher_id, v_subject_id, COALESCE(NEW.is_main, false))
@@ -77,25 +120,39 @@ DECLARE
     v_new_teacher_id integer;
     v_new_subject_id integer;
 BEGIN
-    SELECT teacher_id INTO v_new_teacher_id FROM Teachers WHERE name = NEW.teacher_name;
-    IF NOT FOUND THEN
-        SELECT COALESCE(MAX(teacher_id), 0) + 1 INTO v_new_teacher_id FROM Teachers;
-        INSERT INTO Teachers (teacher_id, name) VALUES (v_new_teacher_id, NEW.teacher_name);
+    IF NEW.teacher_name = OLD.teacher_name
+       AND NEW.subject_name = OLD.subject_name THEN
+        UPDATE TeacherSubjects ts
+        SET is_main = COALESCE(NEW.is_main, false)
+        FROM Teachers t, Subjects s
+        WHERE ts.teacher_id = t.teacher_id
+          AND t.name = OLD.teacher_name
+          AND ts.subject_id = s.subject_id
+          AND s.name = OLD.subject_name;
+        RETURN NULL;
     END IF;
 
-    SELECT subject_id INTO v_new_subject_id FROM Subjects WHERE name = NEW.subject_name;
-    IF NOT FOUND THEN
-        SELECT COALESCE(MAX(subject_id), 0) + 1 INTO v_new_subject_id FROM Subjects;
-        INSERT INTO Subjects (subject_id, name) VALUES (v_new_subject_id, NEW.subject_name);
-    END IF;
+    INSERT INTO Teachers (name)
+    VALUES (NEW.teacher_name)
+    ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+    RETURNING teacher_id INTO v_new_teacher_id;
 
-    UPDATE TeacherSubjects ts
-    SET teacher_id = v_new_teacher_id,
-        subject_id = v_new_subject_id,
-        is_main = NEW.is_main
-    FROM Teachers t, Subjects s
-    WHERE ts.teacher_id = t.teacher_id AND t.name = OLD.teacher_name
-      AND ts.subject_id = s.subject_id AND s.name = OLD.subject_name;
+    INSERT INTO Subjects (name)
+    VALUES (NEW.subject_name)
+    ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+    RETURNING subject_id INTO v_new_subject_id;
+
+    DELETE FROM TeacherSubjects ts
+    USING Teachers t, Subjects s
+    WHERE ts.teacher_id = t.teacher_id
+      AND t.name = OLD.teacher_name
+      AND ts.subject_id = s.subject_id
+      AND s.name = OLD.subject_name;
+
+    INSERT INTO TeacherSubjects (teacher_id, subject_id, is_main)
+    VALUES (v_new_teacher_id, v_new_subject_id, COALESCE(NEW.is_main, false))
+    ON CONFLICT (teacher_id, subject_id) DO UPDATE
+    SET is_main = EXCLUDED.is_main;
 
     RETURN NULL;
 END;
@@ -110,8 +167,10 @@ RETURNS TRIGGER AS $$
 BEGIN
     DELETE FROM TeacherSubjects ts
     USING Teachers t, Subjects s
-    WHERE ts.teacher_id = t.teacher_id AND t.name = OLD.teacher_name
-      AND ts.subject_id = s.subject_id AND s.name = OLD.subject_name;
+    WHERE ts.teacher_id = t.teacher_id
+      AND t.name = OLD.teacher_name
+      AND ts.subject_id = s.subject_id
+      AND s.name = OLD.subject_name;
 
     RETURN NULL;
 END;
@@ -123,20 +182,49 @@ FOR EACH ROW EXECUTE FUNCTION tf_v_ts_delete();
 
 SELECT * FROM v_teacher_subjects ORDER BY teacher_name, subject_name;
 
-INSERT INTO v_teacher_subjects (teacher_name, subject_name, is_main) VALUES ('Мария', 'Химия', true);
-SELECT * FROM v_teacher_subjects ORDER BY teacher_name, subject_name;
+INSERT INTO v_teacher_subjects (teacher_name, subject_name, is_main)
+VALUES ('Татьяна', 'Астрономия', true);
+SELECT * FROM v_teacher_subjects
+WHERE teacher_name = 'Татьяна' AND subject_name = 'Астрономия';
 
-INSERT INTO v_teacher_subjects (teacher_name, subject_name, is_main) VALUES ('Иван', 'Биология', false);
-SELECT * FROM v_teacher_subjects ORDER BY teacher_name, subject_name;
+INSERT INTO v_teacher_subjects (teacher_name, subject_name, is_main)
+VALUES ('Иван', 'Астрономия', false);
+SELECT * FROM v_teacher_subjects
+WHERE teacher_name = 'Иван' AND subject_name = 'Астрономия';
 
-INSERT INTO v_teacher_subjects (teacher_name, subject_name, is_main) VALUES ('Александра', 'Математика', false);
-SELECT * FROM v_teacher_subjects WHERE teacher_name = 'Александра' AND subject_name = 'Математика';
+INSERT INTO v_teacher_subjects (teacher_name, subject_name, is_main)
+VALUES ('Александра', 'Математика', false);
+SELECT * FROM v_teacher_subjects
+WHERE teacher_name = 'Александра' AND subject_name = 'Математика';
 
-UPDATE v_teacher_subjects SET is_main = true WHERE teacher_name = 'Александра' AND subject_name = 'Физика';
-SELECT * FROM v_teacher_subjects WHERE teacher_name = 'Александра' AND subject_name = 'Физика';
+UPDATE v_teacher_subjects
+SET is_main = true
+WHERE teacher_name = 'Александра' AND subject_name = 'Физика';
+SELECT * FROM v_teacher_subjects
+WHERE teacher_name = 'Александра' AND subject_name = 'Физика';
 
-UPDATE v_teacher_subjects SET teacher_name = 'Александра С.' WHERE teacher_name = 'Александра' AND subject_name = 'Математика';
-SELECT * FROM v_teacher_subjects ORDER BY teacher_name, subject_name;
+UPDATE v_teacher_subjects
+SET teacher_name = 'Александра С.'
+WHERE teacher_name = 'Александра' AND subject_name = 'Математика';
+SELECT * FROM v_teacher_subjects
+WHERE teacher_name = 'Александра С.' ORDER BY subject_name;
 
-DELETE FROM v_teacher_subjects WHERE teacher_name = 'Иван' AND subject_name = 'Биология';
-SELECT * FROM v_teacher_subjects ORDER BY teacher_name, subject_name;
+UPDATE v_teacher_subjects
+SET subject_name = 'Робототехника'
+WHERE teacher_name = 'Пётр' AND subject_name = 'Математика';
+SELECT * FROM v_teacher_subjects
+WHERE teacher_name = 'Пётр' ORDER BY subject_name;
+
+UPDATE v_teacher_subjects
+SET subject_name = 'Математика', is_main = true
+WHERE teacher_name = 'Александра С.' AND subject_name = 'Физика';
+SELECT * FROM v_teacher_subjects
+WHERE teacher_name = 'Александра С.' ORDER BY subject_name;
+
+DELETE FROM v_teacher_subjects
+WHERE teacher_name = 'Иван' AND subject_name = 'Астрономия';
+SELECT * FROM v_teacher_subjects
+WHERE teacher_name = 'Иван' ORDER BY subject_name;
+
+SELECT * FROM Subjects WHERE name = 'Астрономия';
+SELECT * FROM Teachers WHERE name = 'Иван';
